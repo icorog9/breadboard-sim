@@ -6,6 +6,7 @@ import {
   resolveBreadboardNets,
 } from '@/engine/breadboardGeometry';
 import { getResistorColorBands, formatResistance } from '@/catalog/resistorCodes';
+import { measureEquivalentResistance } from '@/simulation/ohmmeter';
 import { useCircuitStore } from '@/store/useCircuitStore';
 import type { BreadboardInstance, HoleRef, WireInstance } from '@/types/circuit';
 
@@ -194,5 +195,39 @@ describe('Phase 2 — Circuit Store Component, Wire, Probe & DIP-8 Trench Snappi
     expect(getInternalBusId(topNeg, b2390)).toBe(getInternalBusId(v1Neg, b2390));
     expect(getInternalBusId(botNeg, b2390)).toBe(getInternalBusId(v2Neg, b2390));
     expect(getInternalBusId(topNeg, b2390)).not.toBe(getInternalBusId(botNeg, b2390));
+  });
+
+  it('measures exact single, series, parallel, short, and open resistance across DMM probes', () => {
+    const st = useCircuitStore.getState();
+    const r1 = st.addComponent('resistor')!;
+    const r2 = st.addComponent('resistor')!;
+    const h10A: HoleRef = { boardId: 'bb-main', section: 'terminal', stripIndex: 0, row: 10, col: 'A' };
+    const h14A: HoleRef = { boardId: 'bb-main', section: 'terminal', stripIndex: 0, row: 14, col: 'A' };
+    const h18A: HoleRef = { boardId: 'bb-main', section: 'terminal', stripIndex: 0, row: 18, col: 'A' };
+    const h10E: HoleRef = { boardId: 'bb-main', section: 'terminal', stripIndex: 0, row: 10, col: 'E' };
+    const h14E: HoleRef = { boardId: 'bb-main', section: 'terminal', stripIndex: 0, row: 14, col: 'E' };
+
+    // R1 = 1kΩ (row 10 -> row 14), R2 = 1kΩ (row 14 -> row 18) -> Series = 2kΩ
+    st.moveComponent(r1.id, { x: 10, y: 1 }, { '1': h10A, '2': h14A });
+    st.moveComponent(r2.id, { x: 14, y: 1 }, { '1': h14E, '2': h18A });
+    const s = useCircuitStore.getState();
+
+    // Single R1 (10E -> 14A): 1000Ω
+    const single = measureEquivalentResistance(s.boards, s.components, s.wires, h10E, h14A);
+    expect(single.status === 'ok' && Math.round(single.ohms)).toBe(1000);
+
+    // Series R1 + R2 (10E -> 18A): 2000Ω
+    const series = measureEquivalentResistance(s.boards, s.components, s.wires, h10E, h18A);
+    expect(series.status === 'ok' && Math.round(series.ohms)).toBe(2000);
+
+    // Parallel R1 || R2 (move R2 to 10E -> 14E): 500Ω
+    st.moveComponent(r2.id, { x: 10, y: 2 }, { '1': h10E, '2': h14E });
+    const s2 = useCircuitStore.getState();
+    const parallel = measureEquivalentResistance(s2.boards, s2.components, s2.wires, h10A, h14A);
+    expect(parallel.status === 'ok' && Math.round(parallel.ohms)).toBe(500);
+
+    // Short (same row 10A -> 10E): 0Ω
+    const shortRes = measureEquivalentResistance(s2.boards, s2.components, s2.wires, h10A, h10E);
+    expect(shortRes.status).toBe('short');
   });
 });

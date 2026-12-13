@@ -1,6 +1,7 @@
 import React from 'react';
 import { Gauge, Plus, Trash2 } from 'lucide-react';
 import { formatResistance } from '@/catalog/resistorCodes';
+import { measureEquivalentResistance } from '@/simulation/ohmmeter';
 import { useCircuitStore } from '@/store/useCircuitStore';
 import { useInstrumentStore } from '@/store/useInstrumentStore';
 import { useSimulationStore } from '@/store/useSimulationStore';
@@ -19,16 +20,36 @@ export const MultimeterPanel: React.FC = () => {
   const { multimeters, addMultimeter, removeMultimeter, setMultimeterMode, powerSupply } =
     useInstrumentStore();
   const { status, lastResult } = useSimulationStore();
-  const { components, probes } = useCircuitStore();
+  const { boards, components, wires, probes } = useCircuitStore();
   const { selectedEntity, setCanvasTool, setActiveProbeRole } = useUIStore();
 
-  const hasDmmProbe = probes.some((p) => p.role === 'dmm-pos');
+  const dmmPosProbe = probes.find((p) => p.role === 'dmm-pos');
+  const dmmNegProbe = probes.find((p) => p.role === 'dmm-neg');
+  const hasDmmProbe = Boolean(dmmPosProbe);
 
   const computeReading = (mode: DMMMode): { value: string; note: string } => {
     if (mode === 'ohm') {
       if (status === 'running' && powerSupply.enabled) {
         return { value: 'PWR ON', note: '저항 측정 시 전원을 차단하세요' };
       }
+      // 1. Real probe-to-probe equivalent resistance measurement (멀티미터 + / − 프로브 연결 시)
+      if (dmmPosProbe && dmmNegProbe) {
+        const res = measureEquivalentResistance(
+          boards,
+          components,
+          wires,
+          dmmPosProbe.hole,
+          dmmNegProbe.hole,
+        );
+        if (res.status === 'short') {
+          return { value: '0.00 Ω', note: '프로브 단락 (동일 노드)' };
+        }
+        if (res.status === 'ok') {
+          return { value: formatResistance(res.ohms), note: '멀티미터 +/− 등가저항' };
+        }
+        return { value: 'OL', note: '프로브 간 개방 (미연결)' };
+      }
+      // 2. Fallback: standalone resistance of selected resistor component
       if (selectedEntity?.kind === 'component') {
         const comp = components.find((c) => c.id === selectedEntity.id);
         if (comp && (comp.catalogId === 'resistor' || comp.catalogId === 'resistor-power-22')) {
@@ -39,7 +60,7 @@ export const MultimeterPanel: React.FC = () => {
           };
         }
       }
-      return { value: 'OL', note: '저항 소자를 선택해 단독 측정' };
+      return { value: 'OL', note: '멀티미터 +/− 프로브를 저항 양단에 꽂으세요' };
     }
 
     if (status !== 'running' || !lastResult) {

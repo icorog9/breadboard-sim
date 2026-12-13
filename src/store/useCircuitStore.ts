@@ -159,9 +159,15 @@ interface CircuitStoreState extends CircuitSnapshot {
   ) => WireInstance | null;
   updateWire: (
     id: string,
-    patch: Partial<Pick<WireInstance, 'color' | 'routingStyle' | 'waypoints'>>,
+    patch: Partial<Pick<WireInstance, 'from' | 'to' | 'color' | 'routingStyle' | 'waypoints'>>,
     commitHistory?: boolean,
   ) => void;
+  reconnectWireEndpoint: (
+    id: string,
+    end: 'from' | 'to',
+    newHole: HoleRef,
+    commitHistory?: boolean,
+  ) => boolean;
   addWireWaypoint: (id: string, point: GridPoint) => void;
   clearWireWaypoints: (id: string) => void;
   deleteWire: (id: string) => void;
@@ -488,6 +494,30 @@ export const useCircuitStore = create<CircuitStoreState>((set, get) => ({
           : {}),
       };
     }),
+
+  reconnectWireEndpoint: (id, end, newHole, commitHistory = false) => {
+    const state = get();
+    const wire = state.wires.find((w) => w.id === id);
+    if (!wire) return false;
+    const opposite = end === 'from' ? wire.to : wire.from;
+    if (holesEqual(opposite, newHole)) return false;
+
+    const prev = commitHistory ? extractSnapshot(state) : null;
+    const nextWires = produce(state.wires, (draft) => {
+      const w = draft.find((item) => item.id === id);
+      if (w) {
+        w[end] = newHole;
+      }
+    });
+    set((s) => ({
+      wires: nextWires,
+      isSaved: false,
+      ...(prev
+        ? { past: [...s.past.slice(-(MAX_HISTORY - 1)), prev], future: [] }
+        : {}),
+    }));
+    return true;
+  },
 
   addWireWaypoint: (id, point) =>
     set((state) => {

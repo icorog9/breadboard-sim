@@ -39,6 +39,11 @@ interface TouchLoupeProps {
     color: WireColor;
     routingStyle: WireRoutingStyle;
   } | null;
+  repluggingEndpoint?: {
+    wireId: string;
+    end: 'from' | 'to';
+    point: GridPoint;
+  } | null;
   hoveredHole: HoleRef | null;
   highlightedHoleKeys: Set<string>;
   hoveredHoleKey: string | null;
@@ -67,6 +72,7 @@ export const TouchLoupe: React.FC<TouchLoupeProps> = ({
   telemetryMap,
   ghostComponent,
   draftWire,
+  repluggingEndpoint,
   hoveredHole,
   highlightedHoleKeys,
   hoveredHoleKey,
@@ -129,6 +135,7 @@ export const TouchLoupe: React.FC<TouchLoupeProps> = ({
               probes={probes}
               selectedWireId={selectedWireId}
               selectedProbeId={selectedProbeId}
+              repluggingEndpoint={repluggingEndpoint}
               draftWire={draftWire}
               onSelectWire={NOOP}
               onDragWaypointStart={NOOP}

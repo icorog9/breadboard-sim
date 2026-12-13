@@ -28,7 +28,17 @@ interface WireLayerProps {
     color: WireColor;
     routingStyle: WireRoutingStyle;
   } | null;
+  repluggingEndpoint?: {
+    wireId: string;
+    end: 'from' | 'to';
+    point: GridPoint;
+  } | null;
   onSelectWire: (e: React.PointerEvent, wire: WireInstance) => void;
+  onEndpointPointerDown?: (
+    e: React.PointerEvent,
+    wire: WireInstance,
+    end: 'from' | 'to',
+  ) => void;
   onDragWaypointStart: (e: React.PointerEvent, wire: WireInstance, waypointIdx: number) => void;
   onSelectProbe: (e: React.PointerEvent, probe: ProbeAttachment) => void;
 }
@@ -91,7 +101,9 @@ export const WireLayer: React.FC<WireLayerProps> = ({
   selectedWireId,
   selectedProbeId,
   draftWire,
+  repluggingEndpoint,
   onSelectWire,
+  onEndpointPointerDown,
   onDragWaypointStart,
   onSelectProbe,
 }) => {
@@ -108,9 +120,19 @@ export const WireLayer: React.FC<WireLayerProps> = ({
     <g>
       {/* Placed Jumper Wires */}
       {wires.map((wire) => {
-        const start = project(wire.from);
-        const end = project(wire.to);
-        if (!start || !end) return null;
+        const rawStart = project(wire.from);
+        const rawEnd = project(wire.to);
+        if (!rawStart || !rawEnd) return null;
+
+        const isRepluggingThis = repluggingEndpoint?.wireId === wire.id;
+        const start =
+          isRepluggingThis && repluggingEndpoint.end === 'from'
+            ? repluggingEndpoint.point
+            : rawStart;
+        const end =
+          isRepluggingThis && repluggingEndpoint.end === 'to'
+            ? repluggingEndpoint.point
+            : rawEnd;
 
         const svgWaypoints = wire.waypoints.map((wp) => gridPointToSVG(wp, pitch));
         const d = buildWirePath(start, end, svgWaypoints, wire.routingStyle);
@@ -132,13 +154,13 @@ export const WireLayer: React.FC<WireLayerProps> = ({
               onPointerDown={(e) => onSelectWire(e, wire)}
             />
             {/* Selection halo */}
-            {isSelected && (
+            {(isSelected || isRepluggingThis) && (
               <path
                 d={d}
                 fill="none"
                 stroke="#3182F6"
                 strokeWidth={7.5}
-                strokeOpacity={0.32}
+                strokeOpacity={isRepluggingThis ? 0.45 : 0.32}
                 strokeLinecap="round"
                 strokeLinejoin="round"
                 pointerEvents="none"
@@ -160,13 +182,48 @@ export const WireLayer: React.FC<WireLayerProps> = ({
               fill="none"
               stroke={hex}
               strokeWidth={2.8}
+              strokeDasharray={isRepluggingThis ? '5 3' : undefined}
               strokeLinecap="round"
               strokeLinejoin="round"
               pointerEvents="none"
             />
-            {/* Stripped pin tips */}
-            <circle cx={start.x} cy={start.y} r={3.2} fill={hex} stroke="#191F28" strokeWidth={0.8} pointerEvents="none" />
-            <circle cx={end.x} cy={end.y} r={3.2} fill={hex} stroke="#191F28" strokeWidth={0.8} pointerEvents="none" />
+
+            {/* Wire Endpoints (Press & Hold on any wire end, or direct drag when selected) */}
+            {(
+              [
+                { end: 'from' as const, pt: start },
+                { end: 'to' as const, pt: end },
+              ] as const
+            ).map(({ end: endKey, pt }) => {
+              const isActiveEnd = isRepluggingThis && repluggingEndpoint.end === endKey;
+              return (
+                <g
+                  key={endKey}
+                  transform={`translate(${pt.x}, ${pt.y})`}
+                  style={{ cursor: 'grab' }}
+                  data-wire-endpoint={`${wire.id}:${endKey}`}
+                  onPointerDown={
+                    onEndpointPointerDown
+                      ? (e) => onEndpointPointerDown(e, wire, endKey)
+                      : undefined
+                  }
+                >
+                  {/* Generous invisible hit circle for easy finger press-and-hold */}
+                  <circle r={15} fill="transparent" />
+                  {isActiveEnd && (
+                    <circle r={9.5} fill="rgba(49,130,246,0.28)" stroke="#3182F6" strokeWidth={1.6} />
+                  )}
+                  {isSelected || isActiveEnd ? (
+                    <>
+                      <circle r={5.6} fill="#FFFFFF" stroke="#3182F6" strokeWidth={2} />
+                      <circle r={2.5} fill={hex} />
+                    </>
+                  ) : (
+                    <circle r={3.4} fill={hex} stroke="#191F28" strokeWidth={0.85} />
+                  )}
+                </g>
+              );
+            })}
 
             {/* Draggable Waypoint Handles when selected */}
             {isSelected &&

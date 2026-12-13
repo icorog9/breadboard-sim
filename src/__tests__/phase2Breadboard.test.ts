@@ -152,4 +152,22 @@ describe('Phase 2 — Circuit Store Component, Wire, Probe & DIP-8 Trench Snappi
     useCircuitStore.getState().redo();
     expect(useCircuitStore.getState().components.length).toBe(1);
   });
+
+  it('allows replugging either wire endpoint to another hole while blocking same-hole shorts', () => {
+    const hA: HoleRef = { boardId: 'bb-main', section: 'terminal', stripIndex: 0, row: 10, col: 'A' };
+    const hB: HoleRef = { boardId: 'bb-main', section: 'terminal', stripIndex: 0, row: 15, col: 'A' };
+    const hC: HoleRef = { boardId: 'bb-main', section: 'terminal', stripIndex: 0, row: 22, col: 'B' };
+    const wire = useCircuitStore.getState().addWire(hA, hB, 'green', 'manhattan')!;
+
+    // Reject dropping 'to' onto exact same hole as 'from'
+    expect(useCircuitStore.getState().reconnectWireEndpoint(wire.id, 'to', hA, true)).toBe(false);
+
+    // Move 'to' endpoint from 15A -> 22B
+    expect(useCircuitStore.getState().reconnectWireEndpoint(wire.id, 'to', hC, true)).toBe(true);
+    expect(useCircuitStore.getState().wires[0].to).toEqual(hC);
+
+    // Undo restores 15A
+    useCircuitStore.getState().undo();
+    expect(useCircuitStore.getState().wires[0].to).toEqual(hB);
+  });
 });

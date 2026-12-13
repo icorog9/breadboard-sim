@@ -613,6 +613,9 @@ export const PropertiesPanel: React.FC = () => {
               <span className="text-[var(--text-secondary)]">→</span>
               <span>{formatHoleLabel(wire.to)}</span>
             </div>
+            <p className="mt-1.5 text-[10px] leading-4 text-[var(--text-secondary)]">
+              양쪽 끝점 핸들을 꾹 눌러 드래그하면 다른 구멍으로 바로 옮길 수 있습니다.
+            </p>
           </section>
 
           <section className="space-y-3 rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-main)] p-3">

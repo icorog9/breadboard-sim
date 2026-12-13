@@ -98,6 +98,15 @@ type DragMode =
       wireId: string;
       waypointIdx: number;
       beforeSnapshot: CircuitSnapshot;
+    }
+  | {
+      kind: 'wire-endpoint';
+      wireId: string;
+      end: 'from' | 'to';
+      beforeSnapshot: CircuitSnapshot;
+      startClient: GridPoint;
+      active: boolean;
+      moved: boolean;
     };
 
 export const BreadboardCanvas: React.FC<BreadboardCanvasProps> = ({ viewport }) => {
@@ -118,6 +127,7 @@ export const BreadboardCanvas: React.FC<BreadboardCanvasProps> = ({ viewport }) 
     deleteComponent,
     addWire,
     updateWire,
+    reconnectWireEndpoint,
     deleteWire,
     attachProbe,
     deleteProbe,
@@ -156,7 +166,7 @@ export const BreadboardCanvas: React.FC<BreadboardCanvasProps> = ({ viewport }) 
     setTabletRightSheetOpen,
   } = useUIStore();
 
-  const { status: simStatus, lastResult } = useSimulationStore();
+  const { status: simStatus, lastResult, scheduleLiveResim } = useSimulationStore();
   const mainBoard = boards[0];
   const boardType: BreadboardType = mainBoard?.type ?? '830';
   const isFullArray = boardType === '2390-3t5d';
@@ -172,6 +182,11 @@ export const BreadboardCanvas: React.FC<BreadboardCanvasProps> = ({ viewport }) 
 
   // Interactive local states
   const [wireStartHole, setWireStartHole] = useState<HoleRef | null>(null);
+  const [replugPreview, setReplugPreview] = useState<{
+    wireId: string;
+    end: 'from' | 'to';
+    point: GridPoint;
+  } | null>(null);
   const [pointerSvg, setPointerSvg] = useState<GridPoint | null>(null);
   const [loupeScreenPos, setLoupeScreenPos] = useState<{ x: number; y: number } | null>(null);
   const [contextMenu, setContextMenu] = useState<{
@@ -471,6 +486,62 @@ export const BreadboardCanvas: React.FC<BreadboardCanvasProps> = ({ viewport }) 
     setSelectedEntity({ kind: 'wire', id: wire.id });
   };
 
+  const handleWireEndpointPointerDown = (
+    e: React.PointerEvent,
+    wire: WireInstance,
+    end: 'from' | 'to',
+  ) => {
+    if (canvasTool === 'pan' || canvasTool === 'probe' || placingCatalogId) return;
+    e.stopPropagation();
+    setContextMenu(null);
+
+    const svgPt = clientToBoardSVG(e.clientX, e.clientY);
+    if (!svgPt) return;
+
+    const alreadySelected = selectedEntity?.kind === 'wire' && selectedEntity.id === wire.id;
+    const beforeSnapshot = captureSnapshot();
+
+    dragRef.current = {
+      kind: 'wire-endpoint',
+      wireId: wire.id,
+      end,
+      beforeSnapshot,
+      startClient: { x: e.clientX, y: e.clientY },
+      active: alreadySelected,
+      moved: false,
+    };
+
+    if (alreadySelected) {
+      setReplugPreview({ wireId: wire.id, end, point: svgPt });
+      if (loupeEnabled && containerRef.current) {
+        const rect = containerRef.current.getBoundingClientRect();
+        setLoupeScreenPos({ x: e.clientX - rect.left, y: e.clientY - rect.top });
+      }
+      return;
+    }
+
+    // Select wire on tap, and activate endpoint replug on 240ms press-and-hold (꾹 누르기)
+    setSelectedEntity({ kind: 'wire', id: wire.id });
+    clearLongPress();
+    const clientX = e.clientX;
+    const clientY = e.clientY;
+    longPressTimerRef.current = window.setTimeout(() => {
+      const cur = dragRef.current;
+      if (cur.kind === 'wire-endpoint' && cur.wireId === wire.id && cur.end === end) {
+        cur.active = true;
+        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+          navigator.vibrate(15);
+        }
+        const pt = clientToBoardSVG(clientX, clientY) ?? svgPt;
+        setReplugPreview({ wireId: wire.id, end, point: pt });
+        if (loupeEnabled && containerRef.current) {
+          const rect = containerRef.current.getBoundingClientRect();
+          setLoupeScreenPos({ x: clientX - rect.left, y: clientY - rect.top });
+        }
+      }
+    }, 240);
+  };
+
   const handleDragWaypointStart = (
     e: React.PointerEvent,
     wire: WireInstance,
@@ -521,7 +592,8 @@ export const BreadboardCanvas: React.FC<BreadboardCanvasProps> = ({ viewport }) 
       canvasTool === 'probe' ||
       placingCatalogId !== null ||
       dragRef.current.kind === 'component' ||
-      dragRef.current.kind === 'waypoint';
+      dragRef.current.kind === 'waypoint' ||
+      (dragRef.current.kind === 'wire-endpoint' && dragRef.current.active);
 
     if (loupeEnabled && containerRef.current && isPrecisionAction) {
       const rect = containerRef.current.getBoundingClientRect();
@@ -561,6 +633,35 @@ export const BreadboardCanvas: React.FC<BreadboardCanvasProps> = ({ viewport }) 
       const nextWps = [...wire.waypoints];
       nextWps[drag.waypointIdx] = svgPointToGrid(svgPt, metrics.pitch);
       updateWire(wire.id, { waypoints: nextWps }, false);
+      return;
+    }
+
+    if (drag.kind === 'wire-endpoint') {
+      const moveDist = Math.hypot(
+        e.clientX - drag.startClient.x,
+        e.clientY - drag.startClient.y,
+      );
+      // If user hasn't held 240ms yet and dragged away slightly on mouse, activate immediately;
+      // on touch, wait for 240ms hold (unless already selected) so accidental swipes don't pull wires
+      if (!drag.active) {
+        if (e.pointerType !== 'touch' && moveDist > 5) {
+          clearLongPress();
+          drag.active = true;
+        } else if (e.pointerType === 'touch' && moveDist > 18) {
+          clearLongPress();
+          dragRef.current = { kind: 'none' };
+          return;
+        } else {
+          return;
+        }
+      }
+
+      drag.moved = true;
+      const snappedPt = hit ? hit.point : svgPt;
+      setReplugPreview({ wireId: drag.wireId, end: drag.end, point: snappedPt });
+      if (hit) {
+        reconnectWireEndpoint(drag.wireId, drag.end, hit.hole, false);
+      }
     }
   };
 
@@ -589,8 +690,22 @@ export const BreadboardCanvas: React.FC<BreadboardCanvasProps> = ({ viewport }) 
     const drag = dragRef.current;
     if (drag.kind === 'component' && drag.moved) {
       commitDragSnapshot(drag.beforeSnapshot);
+      scheduleLiveResim();
     } else if (drag.kind === 'waypoint') {
       commitDragSnapshot(drag.beforeSnapshot);
+    } else if (drag.kind === 'wire-endpoint') {
+      if (drag.active && drag.moved) {
+        const svgPt = clientToBoardSVG(e.clientX, e.clientY);
+        if (svgPt) {
+          const hit = findNearestHole(svgPt, boards, e.pointerType === 'touch' ? 24 : 15);
+          if (hit) {
+            reconnectWireEndpoint(drag.wireId, drag.end, hit.hole, false);
+          }
+        }
+        commitDragSnapshot(drag.beforeSnapshot);
+        scheduleLiveResim();
+      }
+      setReplugPreview(null);
     }
     dragRef.current = { kind: 'none' };
   };
@@ -893,6 +1008,7 @@ export const BreadboardCanvas: React.FC<BreadboardCanvasProps> = ({ viewport }) 
               probes={probes}
               selectedWireId={selectedEntity?.kind === 'wire' ? selectedEntity.id : null}
               selectedProbeId={selectedEntity?.kind === 'probe' ? selectedEntity.id : null}
+              repluggingEndpoint={replugPreview}
               draftWire={
                 wireStartHole && pointerSvg
                   ? {
@@ -904,6 +1020,7 @@ export const BreadboardCanvas: React.FC<BreadboardCanvasProps> = ({ viewport }) 
                   : null
               }
               onSelectWire={handleSelectWire}
+              onEndpointPointerDown={handleWireEndpointPointerDown}
               onDragWaypointStart={handleDragWaypointStart}
               onSelectProbe={handleSelectProbe}
             />
@@ -941,6 +1058,7 @@ export const BreadboardCanvas: React.FC<BreadboardCanvasProps> = ({ viewport }) 
                 }
               : null
           }
+          repluggingEndpoint={replugPreview}
           draftWire={
             wireStartHole && pointerSvg
               ? {

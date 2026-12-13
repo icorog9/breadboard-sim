@@ -61,11 +61,12 @@ interface UIState {
   mobileBoardRotated: boolean;
   mobileInstrumentSplit: boolean;
 
-  // Canvas view transform
+  // Canvas view transform & touch magnifier loupe
   zoomPercent: number;
   panX: number;
   panY: number;
   fitSignal: number;
+  loupeEnabled: boolean;
 
   // Actions
   setCanvasTool: (tool: CanvasToolMode) => void;
@@ -102,6 +103,23 @@ interface UIState {
   setZoomPercent: (percent: number) => void;
   setPan: (x: number, y: number) => void;
   requestFitToView: () => void;
+  toggleLoupe: () => void;
+  setLoupeEnabled: (enabled: boolean) => void;
+}
+
+const LOUPE_STORAGE_KEY = 'breadboard-sim-loupe-enabled';
+
+function readInitialLoupeEnabled(): boolean {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const saved = window.localStorage.getItem(LOUPE_STORAGE_KEY);
+      if (saved === 'true') return true;
+      if (saved === 'false') return false;
+    }
+  } catch {
+    // Ignore storage access errors in restricted WebViews
+  }
+  return false;
 }
 
 export const useUIStore = create<UIState>((set) => ({
@@ -143,6 +161,7 @@ export const useUIStore = create<UIState>((set) => ({
   panX: 0,
   panY: 0,
   fitSignal: 0,
+  loupeEnabled: readInitialLoupeEnabled(),
 
   setCanvasTool: (canvasTool) =>
     set({
@@ -230,4 +249,22 @@ export const useUIStore = create<UIState>((set) => ({
   setPan: (panX, panY) => set({ panX, panY }),
   requestFitToView: () =>
     set((state) => ({ zoomPercent: 100, panX: 0, panY: 0, fitSignal: state.fitSignal + 1 })),
+  toggleLoupe: () =>
+    set((state) => {
+      const next = !state.loupeEnabled;
+      try {
+        window.localStorage.setItem(LOUPE_STORAGE_KEY, String(next));
+      } catch {
+        // Ignore storage write errors
+      }
+      return { loupeEnabled: next };
+    }),
+  setLoupeEnabled: (loupeEnabled) => {
+    try {
+      window.localStorage.setItem(LOUPE_STORAGE_KEY, String(loupeEnabled));
+    } catch {
+      // Ignore storage write errors
+    }
+    set({ loupeEnabled });
+  },
 }));

@@ -6,6 +6,7 @@ import {
   Maximize2,
   MousePointer2,
   RotateCw,
+  ScanSearch,
   SlidersHorizontal,
   Spline,
   Trash2,
@@ -146,6 +147,8 @@ export const BreadboardCanvas: React.FC<BreadboardCanvasProps> = ({ viewport }) 
     panY,
     setPan,
     requestFitToView,
+    loupeEnabled,
+    toggleLoupe,
     mobileBoardRotated,
     toggleMobileBoardRotated,
     setRightPanelTab,
@@ -373,7 +376,7 @@ export const BreadboardCanvas: React.FC<BreadboardCanvasProps> = ({ viewport }) 
 
     // 2. Wire Mode
     if (canvasTool === 'wire') {
-      if (e.pointerType === 'touch' && containerRef.current) {
+      if (loupeEnabled && e.pointerType === 'touch' && containerRef.current) {
         const rect = containerRef.current.getBoundingClientRect();
         setLoupeScreenPos({ x: e.clientX - rect.left, y: e.clientY - rect.top });
       }
@@ -512,17 +515,19 @@ export const BreadboardCanvas: React.FC<BreadboardCanvasProps> = ({ viewport }) 
     const hit = findNearestHole(svgPt, boards, hitRadius);
     setHoveredHole(hit ? hit.hole : null);
 
-    // Update Touch Loupe position during touch drag / wiring
-    if (
-      e.pointerType === 'touch' &&
-      containerRef.current &&
-      (canvasTool === 'wire' ||
-        canvasTool === 'probe' ||
-        placingCatalogId !== null ||
-        dragRef.current.kind === 'component')
-    ) {
+    // Update Magnifier Loupe position when explicitly enabled (on touch or during drag/wire/probe/place)
+    const isPrecisionAction =
+      canvasTool === 'wire' ||
+      canvasTool === 'probe' ||
+      placingCatalogId !== null ||
+      dragRef.current.kind === 'component' ||
+      dragRef.current.kind === 'waypoint';
+
+    if (loupeEnabled && containerRef.current && isPrecisionAction) {
       const rect = containerRef.current.getBoundingClientRect();
       setLoupeScreenPos({ x: e.clientX - rect.left, y: e.clientY - rect.top });
+    } else if (!loupeEnabled) {
+      setLoupeScreenPos(null);
     }
 
     const drag = dragRef.current;
@@ -634,8 +639,25 @@ export const BreadboardCanvas: React.FC<BreadboardCanvasProps> = ({ viewport }) 
           })}
         </div>
 
-        {/* Right Zoom & Board Orientation Controls */}
+        {/* Right Zoom, Loupe Toggle & Board Orientation Controls */}
         <div className="pointer-events-auto flex items-center gap-1 rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-main)] p-1 shadow-[var(--shadow-sm)]">
+          <button
+            type="button"
+            onClick={toggleLoupe}
+            title={loupeEnabled ? '확대경 루페 끄기' : '확대경 루페 켜기'}
+            aria-label={loupeEnabled ? '확대경 루페 끄기' : '확대경 루페 켜기'}
+            aria-pressed={loupeEnabled}
+            className={`flex h-7 items-center gap-1 rounded-[8px] px-1.5 text-[11px] font-medium transition-colors ${
+              loupeEnabled
+                ? 'bg-[var(--bg-active-soft)] text-[var(--color-primary)]'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <ScanSearch className="h-3.5 w-3.5" />
+            {!isMobilePortrait && !isMobileLandscape && (
+              <span>{loupeEnabled ? '루페 ON' : '루페'}</span>
+            )}
+          </button>
           {isMobilePortrait && !isFullArray && (
             <button
               type="button"
@@ -889,17 +911,51 @@ export const BreadboardCanvas: React.FC<BreadboardCanvasProps> = ({ viewport }) 
         </g>
       </svg>
 
-      {/* Touch Magnifier Loupe */}
-      {mainBoard && pointerSvg && loupeScreenPos && (
+      {/* Magnifier Loupe (Renders complete boards + components + wires + probes when enabled) */}
+      {loupeEnabled && mainBoard && pointerSvg && loupeScreenPos && (
         <TouchLoupe
           visible={Boolean(loupeScreenPos)}
           screenPos={loupeScreenPos}
           svgFocus={pointerSvg}
-          board={mainBoard}
+          boards={boards}
+          components={components}
+          wires={wires}
+          probes={probes}
+          selectedComponentId={
+            selectedEntity?.kind === 'component' ? selectedEntity.id : null
+          }
+          selectedWireId={selectedEntity?.kind === 'wire' ? selectedEntity.id : null}
+          selectedProbeId={selectedEntity?.kind === 'probe' ? selectedEntity.id : null}
+          telemetryMap={simStatus === 'running' ? lastResult?.telemetry : undefined}
+          ghostComponent={
+            placingCatalogId && pointerSvg
+              ? {
+                  catalogId: placingCatalogId,
+                  svgAnchor: pointerSvg,
+                  rotation:
+                    isFullArray &&
+                    COMPONENT_CATALOG.find((c) => c.id === placingCatalogId)?.packageType ===
+                      'dip-8'
+                      ? 90
+                      : 0,
+                }
+              : null
+          }
+          draftWire={
+            wireStartHole && pointerSvg
+              ? {
+                  from: wireStartHole,
+                  toPoint: pointerSvg,
+                  color: activeWireColor,
+                  routingStyle: activeWireStyle,
+                }
+              : null
+          }
           hoveredHole={hoveredHole}
           highlightedHoleKeys={highlightedHoleKeys}
           hoveredHoleKey={hoveredHoleKey}
           activeWireStartKey={activeWireStartKey}
+          rotateVertical={rotateVertical}
         />
       )}
 

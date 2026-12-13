@@ -38,7 +38,8 @@ const POWER_RATINGS = [0.25, 0.5, 1, 2, 5];
 const LED_COLORS = ['red', 'green', 'yellow', 'blue', 'white'];
 
 export const PropertiesPanel: React.FC = () => {
-  const { selectedEntity, setSelectedEntity, selectedCatalogId } = useUIStore();
+  const { selectedEntity, setSelectedEntity, selectedCatalogId, loupeEnabled, toggleLoupe } =
+    useUIStore();
   const { status: simStatus, lastResult, scheduleLiveResim } = useSimulationStore();
   const { functionGen } = useInstrumentStore();
   const {
@@ -813,6 +814,18 @@ export const PropertiesPanel: React.FC = () => {
                 />
               </label>
             )}
+
+            <label className="flex items-center justify-between rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-main)] px-2.5 py-2 text-xs">
+              <span className="text-[var(--text-primary)]">배선/이동 시 확대경 루페</span>
+              <input
+                id="touch-loupe-toggle"
+                name="touch-loupe-toggle"
+                type="checkbox"
+                checked={loupeEnabled}
+                onChange={toggleLoupe}
+                className="h-4 w-4 accent-[var(--color-primary)]"
+              />
+            </label>
 
             {(components.length > 0 || wires.length > 0 || probes.length > 0) && (
               <button

@@ -52,6 +52,23 @@ export function holesEqual(a: HoleRef | null | undefined, b: HoleRef | null | un
  * - Power rails -> all 50 (or 25) holes shorted, or split at index 25 when splitPowerRails=true
  * - Binding posts -> individual isolated metal terminals until wired
  */
+/** Normalizes 830/400 power rail IDs onto 2390-3T5D vertical Strip-1 flanking rails (v1 / v2) */
+export function normalizeRailForBoard(rail: RailId, board: BreadboardInstance): RailId {
+  if (board.type !== '2390-3t5d') return rail;
+  switch (rail) {
+    case 'top-pos':
+      return 'v1-pos';
+    case 'top-neg':
+      return 'v1-neg';
+    case 'bot-pos':
+      return 'v2-pos';
+    case 'bot-neg':
+      return 'v2-neg';
+    default:
+      return rail;
+  }
+}
+
 export function getInternalBusId(hole: HoleRef, board: BreadboardInstance): string {
   if (hole.section === 'terminal') {
     const strip = hole.stripIndex ?? 0;
@@ -59,9 +76,10 @@ export function getInternalBusId(hole: HoleRef, board: BreadboardInstance): stri
     return `${board.id}:bus:T${strip}:R${hole.row}:${half}`;
   }
   if (hole.section === 'rail') {
+    const effectiveRail = normalizeRailForBoard(hole.rail, board);
     const isSplittable = board.type === '830' || board.type === '2390-3t5d';
     const segment = isSplittable && board.splitPowerRails ? (hole.index < 25 ? 'L' : 'R') : 'ALL';
-    return `${board.id}:bus:RAIL:${hole.rail}:${segment}`;
+    return `${board.id}:bus:RAIL:${effectiveRail}:${segment}`;
   }
   return `${board.id}:bus:POST:${hole.post}`;
 }
@@ -81,6 +99,7 @@ export function getInternalBusHoles(hole: HoleRef, board: BreadboardInstance): H
   }
 
   if (hole.section === 'rail') {
+    const effectiveRail = normalizeRailForBoard(hole.rail, board);
     const total = board.type === '400' ? 25 : 50;
     const isSplittable = board.type === '830' || board.type === '2390-3t5d';
     let start = 0;
@@ -96,7 +115,7 @@ export function getInternalBusHoles(hole: HoleRef, board: BreadboardInstance): H
     }
     const list: HoleRef[] = [];
     for (let i = start; i < end; i++) {
-      list.push({ boardId: board.id, section: 'rail', rail: hole.rail, index: i });
+      list.push({ boardId: board.id, section: 'rail', rail: effectiveRail, index: i });
     }
     return list;
   }

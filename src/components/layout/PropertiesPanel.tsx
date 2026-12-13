@@ -38,8 +38,15 @@ const POWER_RATINGS = [0.25, 0.5, 1, 2, 5];
 const LED_COLORS = ['red', 'green', 'yellow', 'blue', 'white'];
 
 export const PropertiesPanel: React.FC = () => {
-  const { selectedEntity, setSelectedEntity, selectedCatalogId, loupeEnabled, toggleLoupe } =
-    useUIStore();
+  const {
+    selectedEntity,
+    setSelectedEntity,
+    selectedCatalogId,
+    loupeEnabled,
+    toggleLoupe,
+    boardRotatedOverride,
+    toggleBoardRotation,
+  } = useUIStore();
   const { status: simStatus, lastResult, scheduleLiveResim } = useSimulationStore();
   const { functionGen } = useInstrumentStore();
   const {
@@ -728,6 +735,9 @@ export const PropertiesPanel: React.FC = () => {
                 {formatHoleLabel(probe.hole)}
               </span>
             </div>
+            <p className="mt-1.5 text-[10px] leading-4 text-[var(--text-secondary)]">
+              프로브를 꾹 눌러 드래그하면 다른 구멍으로 바로 옮겨 측정할 수 있습니다.
+            </p>
             {probe.style === 'scope-probe' && (
               <div className="mt-2.5">
                 <div className="mb-1 text-[10px] text-[var(--text-secondary)]">프로브 감쇠비</div>
@@ -829,6 +839,15 @@ export const PropertiesPanel: React.FC = () => {
                 className="h-4 w-4 accent-[var(--color-primary)]"
               />
             </label>
+
+            <button
+              type="button"
+              onClick={() => toggleBoardRotation(Boolean(boardRotatedOverride))}
+              className="flex w-full items-center justify-center gap-1.5 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--bg-main)] py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)]"
+            >
+              <RotateCw className="h-3.5 w-3.5" />
+              <span>브레드보드 가로/세로 회전 (90°)</span>
+            </button>
 
             {(components.length > 0 || wires.length > 0 || probes.length > 0) && (
               <button

@@ -107,6 +107,14 @@ type DragMode =
       startClient: GridPoint;
       active: boolean;
       moved: boolean;
+    }
+  | {
+      kind: 'probe';
+      probeId: string;
+      beforeSnapshot: CircuitSnapshot;
+      startClient: GridPoint;
+      active: boolean;
+      moved: boolean;
     };
 
 export const BreadboardCanvas: React.FC<BreadboardCanvasProps> = ({ viewport }) => {
@@ -130,6 +138,7 @@ export const BreadboardCanvas: React.FC<BreadboardCanvasProps> = ({ viewport }) 
     reconnectWireEndpoint,
     deleteWire,
     attachProbe,
+    moveProbe,
     deleteProbe,
     captureSnapshot,
     undo,
@@ -159,8 +168,8 @@ export const BreadboardCanvas: React.FC<BreadboardCanvasProps> = ({ viewport }) 
     requestFitToView,
     loupeEnabled,
     toggleLoupe,
-    mobileBoardRotated,
-    toggleMobileBoardRotated,
+    boardRotatedOverride,
+    toggleBoardRotation,
     setRightPanelTab,
     setMobileSheetTab,
     setTabletRightSheetOpen,
@@ -172,7 +181,11 @@ export const BreadboardCanvas: React.FC<BreadboardCanvasProps> = ({ viewport }) 
   const isFullArray = boardType === '2390-3t5d';
   const isMobilePortrait = viewport.mode === 'mobile-portrait';
   const isMobileLandscape = viewport.mode === 'mobile-landscape';
-  const rotateVertical = isMobilePortrait && mobileBoardRotated && !isFullArray;
+  // Universal horizontal/vertical 90° board rotation (default vertical on mobile portrait for 400/830, toggleable everywhere!)
+  const rotateVertical =
+    boardRotatedOverride !== null
+      ? boardRotatedOverride
+      : isMobilePortrait && !isFullArray;
 
   // Base scene bounding box
   const metrics = mainBoard ? getBoardMetrics(mainBoard) : { width: 932, height: 272, pitch: 14 };
@@ -185,6 +198,10 @@ export const BreadboardCanvas: React.FC<BreadboardCanvasProps> = ({ viewport }) 
   const [replugPreview, setReplugPreview] = useState<{
     wireId: string;
     end: 'from' | 'to';
+    point: GridPoint;
+  } | null>(null);
+  const [movingProbePreview, setMovingProbePreview] = useState<{
+    probeId: string;
     point: GridPoint;
   } | null>(null);
   const [pointerSvg, setPointerSvg] = useState<GridPoint | null>(null);
@@ -557,10 +574,54 @@ export const BreadboardCanvas: React.FC<BreadboardCanvasProps> = ({ viewport }) 
   };
 
   const handleSelectProbe = (e: React.PointerEvent, probe: ProbeAttachment) => {
-    if (canvasTool === 'pan') return;
+    if (canvasTool === 'pan' || placingCatalogId) return;
     e.stopPropagation();
     setContextMenu(null);
+
+    const svgPt = clientToBoardSVG(e.clientX, e.clientY);
+    if (!svgPt) return;
+
+    const alreadySelected = selectedEntity?.kind === 'probe' && selectedEntity.id === probe.id;
+    const beforeSnapshot = captureSnapshot();
+
+    dragRef.current = {
+      kind: 'probe',
+      probeId: probe.id,
+      beforeSnapshot,
+      startClient: { x: e.clientX, y: e.clientY },
+      active: alreadySelected,
+      moved: false,
+    };
+
+    if (alreadySelected) {
+      setMovingProbePreview({ probeId: probe.id, point: svgPt });
+      if (loupeEnabled && containerRef.current) {
+        const rect = containerRef.current.getBoundingClientRect();
+        setLoupeScreenPos({ x: e.clientX - rect.left, y: e.clientY - rect.top });
+      }
+      return;
+    }
+
+    // Select on tap; activate press-and-hold (240ms 꾹 누르기) to move probe smoothly to any hole
     setSelectedEntity({ kind: 'probe', id: probe.id });
+    clearLongPress();
+    const clientX = e.clientX;
+    const clientY = e.clientY;
+    longPressTimerRef.current = window.setTimeout(() => {
+      const cur = dragRef.current;
+      if (cur.kind === 'probe' && cur.probeId === probe.id) {
+        cur.active = true;
+        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+          navigator.vibrate(15);
+        }
+        const pt = clientToBoardSVG(clientX, clientY) ?? svgPt;
+        setMovingProbePreview({ probeId: probe.id, point: pt });
+        if (loupeEnabled && containerRef.current) {
+          const rect = containerRef.current.getBoundingClientRect();
+          setLoupeScreenPos({ x: clientX - rect.left, y: clientY - rect.top });
+        }
+      }
+    }, 240);
   };
 
   // Pointer Move on Canvas
@@ -593,7 +654,8 @@ export const BreadboardCanvas: React.FC<BreadboardCanvasProps> = ({ viewport }) 
       placingCatalogId !== null ||
       dragRef.current.kind === 'component' ||
       dragRef.current.kind === 'waypoint' ||
-      (dragRef.current.kind === 'wire-endpoint' && dragRef.current.active);
+      (dragRef.current.kind === 'wire-endpoint' && dragRef.current.active) ||
+      (dragRef.current.kind === 'probe' && dragRef.current.active);
 
     if (loupeEnabled && containerRef.current && isPrecisionAction) {
       const rect = containerRef.current.getBoundingClientRect();
@@ -662,6 +724,33 @@ export const BreadboardCanvas: React.FC<BreadboardCanvasProps> = ({ viewport }) 
       if (hit) {
         reconnectWireEndpoint(drag.wireId, drag.end, hit.hole, false);
       }
+      return;
+    }
+
+    if (drag.kind === 'probe') {
+      const moveDist = Math.hypot(
+        e.clientX - drag.startClient.x,
+        e.clientY - drag.startClient.y,
+      );
+      if (!drag.active) {
+        if (e.pointerType !== 'touch' && moveDist > 5) {
+          clearLongPress();
+          drag.active = true;
+        } else if (e.pointerType === 'touch' && moveDist > 18) {
+          clearLongPress();
+          dragRef.current = { kind: 'none' };
+          return;
+        } else {
+          return;
+        }
+      }
+
+      drag.moved = true;
+      const snappedPt = hit ? hit.point : svgPt;
+      setMovingProbePreview({ probeId: drag.probeId, point: snappedPt });
+      if (hit) {
+        moveProbe(drag.probeId, hit.hole, false);
+      }
     }
   };
 
@@ -706,6 +795,19 @@ export const BreadboardCanvas: React.FC<BreadboardCanvasProps> = ({ viewport }) 
         scheduleLiveResim();
       }
       setReplugPreview(null);
+    } else if (drag.kind === 'probe') {
+      if (drag.active && drag.moved) {
+        const svgPt = clientToBoardSVG(e.clientX, e.clientY);
+        if (svgPt) {
+          const hit = findNearestHole(svgPt, boards, e.pointerType === 'touch' ? 24 : 15);
+          if (hit) {
+            moveProbe(drag.probeId, hit.hole, false);
+          }
+        }
+        commitDragSnapshot(drag.beforeSnapshot);
+        scheduleLiveResim();
+      }
+      setMovingProbePreview(null);
     }
     dragRef.current = { kind: 'none' };
   };
@@ -773,21 +875,23 @@ export const BreadboardCanvas: React.FC<BreadboardCanvasProps> = ({ viewport }) 
               <span>{loupeEnabled ? '루페 ON' : '루페'}</span>
             )}
           </button>
-          {isMobilePortrait && !isFullArray && (
-            <button
-              type="button"
-              onClick={toggleMobileBoardRotated}
-              title="세로/가로 보드 회전"
-              aria-label="세로/가로 보드 회전"
-              className={`flex h-7 items-center gap-1 rounded-[8px] px-2 text-[11px] font-medium transition-colors ${
-                mobileBoardRotated
-                  ? 'bg-[var(--bg-active-soft)] text-[var(--color-primary)]'
-                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]'
-              }`}
-            >
-              <RotateCw className="h-3.5 w-3.5" />
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => toggleBoardRotation(rotateVertical)}
+            title="브레드보드 가로/세로 90° 회전"
+            aria-label="브레드보드 가로/세로 회전"
+            aria-pressed={rotateVertical}
+            className={`flex h-7 items-center gap-1 rounded-[8px] px-1.5 text-[11px] font-medium transition-colors ${
+              rotateVertical
+                ? 'bg-[var(--bg-active-soft)] text-[var(--color-primary)]'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <RotateCw className="h-3.5 w-3.5" />
+            {!isMobilePortrait && !isMobileLandscape && (
+              <span>{rotateVertical ? '세로' : '가로'}</span>
+            )}
+          </button>
           <button
             type="button"
             onClick={() => setZoomPercent(zoomPercent - 15)}
@@ -936,7 +1040,7 @@ export const BreadboardCanvas: React.FC<BreadboardCanvasProps> = ({ viewport }) 
         ref={svgRef}
         viewBox={`0 0 ${sceneW} ${sceneH}`}
         preserveAspectRatio="xMidYMid meet"
-        className={`h-full w-full flex-1 ${isMobilePortrait ? 'pt-14' : ''}`}
+        className={`h-full w-full flex-1 ${isMobilePortrait || isFullArray || rotateVertical ? 'pt-16' : 'pt-8'}`}
         style={{
           cursor:
             canvasTool === 'pan'
@@ -1009,6 +1113,7 @@ export const BreadboardCanvas: React.FC<BreadboardCanvasProps> = ({ viewport }) 
               selectedWireId={selectedEntity?.kind === 'wire' ? selectedEntity.id : null}
               selectedProbeId={selectedEntity?.kind === 'probe' ? selectedEntity.id : null}
               repluggingEndpoint={replugPreview}
+              movingProbe={movingProbePreview}
               draftWire={
                 wireStartHole && pointerSvg
                   ? {
@@ -1059,6 +1164,7 @@ export const BreadboardCanvas: React.FC<BreadboardCanvasProps> = ({ viewport }) 
               : null
           }
           repluggingEndpoint={replugPreview}
+          movingProbe={movingProbePreview}
           draftWire={
             wireStartHole && pointerSvg
               ? {

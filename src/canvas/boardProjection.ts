@@ -99,6 +99,10 @@ export function projectHoleToSVG(hole: HoleRef, board: BreadboardInstance): Grid
         startX + (railW + termW) * 3,
       ];
       const railIdxMap: Partial<Record<RailId, number>> = {
+        'top-pos': 0,
+        'top-neg': 0,
+        'bot-pos': 1,
+        'bot-neg': 1,
         'v1-pos': 0,
         'v1-neg': 0,
         'v2-pos': 1,

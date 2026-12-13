@@ -33,6 +33,10 @@ interface WireLayerProps {
     end: 'from' | 'to';
     point: GridPoint;
   } | null;
+  movingProbe?: {
+    probeId: string;
+    point: GridPoint;
+  } | null;
   onSelectWire: (e: React.PointerEvent, wire: WireInstance) => void;
   onEndpointPointerDown?: (
     e: React.PointerEvent,
@@ -102,6 +106,7 @@ export const WireLayer: React.FC<WireLayerProps> = ({
   selectedProbeId,
   draftWire,
   repluggingEndpoint,
+  movingProbe,
   onSelectWire,
   onEndpointPointerDown,
   onDragWaypointStart,
@@ -269,83 +274,141 @@ export const WireLayer: React.FC<WireLayerProps> = ({
         })()}
 
       {/* Instrument Alligator Clips & Oscilloscope / DMM Probes */}
-      {probes.map((probe) => {
-        const pt = project(probe.hole);
-        if (!pt) return null;
-        const isSelected = probe.id === selectedProbeId;
+      {(() => {
+        const projectedProbes = probes
+          .map((probe) => {
+            const isMoving = movingProbe?.probeId === probe.id;
+            const pt = isMoving ? movingProbe.point : project(probe.hole);
+            return pt ? { probe, pt, isMoving } : null;
+          })
+          .filter((item): item is { probe: ProbeAttachment; pt: GridPoint; isMoving: boolean } =>
+            Boolean(item),
+          );
 
-        return (
-          <g
-            key={probe.id}
-            transform={`translate(${pt.x}, ${pt.y})`}
-            style={{ cursor: 'pointer' }}
-            onPointerDown={(e) => onSelectProbe(e, probe)}
-            data-probe-id={probe.id}
-          >
-            {/* Contact tip */}
-            <circle
-              cx={0}
-              cy={0}
-              r={isSelected ? 6.5 : 4.5}
-              fill="none"
-              stroke={isSelected ? '#3182F6' : probe.color}
-              strokeWidth={1.6}
-            />
-            <circle cx={0} cy={0} r={2.4} fill="#D1D6DB" stroke="#191F28" strokeWidth={0.7} />
+        // Compute non-overlapping stagger offsets when multiple probes cluster on tight rails
+        const tagPositions: { x: number; y: number }[] = [];
+        return projectedProbes.map(({ probe, pt, isMoving }) => {
+          const isSelected = probe.id === selectedProbeId;
+          const isScope = probe.style === 'scope-probe';
+          const fullText = isScope
+            ? `${probe.label} ${probe.attenuation ?? '10X'}`
+            : probe.label;
+          // Generous dynamic pill width for Korean labels
+          const pillW = Math.max(54, fullText.length * 6.8 + (isScope ? 20 : 12));
 
-            {probe.style === 'scope-probe' ? (
-              /* Oscilloscope 1X/10X Probe Body */
-              <g transform="translate(3, -3)">
-                <line x1={0} y1={0} x2={12} y2={-14} stroke="#8C96A2" strokeWidth={2} />
-                <rect
-                  x={10}
-                  y={-28}
-                  width={64}
-                  height={16}
-                  rx={5}
-                  fill="#1E232B"
-                  stroke={isSelected ? '#3182F6' : probe.color}
+          // Find a non-overlapping vertical offset slot near the contact hole
+          let dy = -20;
+          let dx = 12;
+          let tries = 0;
+          while (tries < 6) {
+            const cx = pt.x + dx + pillW / 2;
+            const cy = pt.y + dy;
+            const collides = tagPositions.some(
+              (prev) => Math.abs(prev.x - cx) < pillW * 0.72 && Math.abs(prev.y - cy) < 17,
+            );
+            if (!collides) break;
+            tries++;
+            // Alternate stepping up/down and left/right cleanly
+            dy = tries % 2 === 1 ? -20 - Math.ceil(tries / 2) * 18 : 10 + Math.floor(tries / 2) * 18;
+            if (tries >= 4) dx = -pillW - 12;
+          }
+          tagPositions.push({ x: pt.x + dx + pillW / 2, y: pt.y + dy });
+
+          const lineEndX = dx >= 0 ? dx + 2 : dx + pillW - 2;
+          const lineEndY = dy + 7.5;
+
+          return (
+            <g
+              key={probe.id}
+              transform={`translate(${pt.x}, ${pt.y})`}
+              style={{ cursor: isMoving ? 'grabbing' : 'grab' }}
+              onPointerDown={(e) => onSelectProbe(e, probe)}
+              data-probe-id={probe.id}
+            >
+              {/* Generous invisible hit area at pin tip */}
+              <circle cx={0} cy={0} r={16} fill="transparent" />
+
+              {/* Active press-and-hold / drag halo */}
+              {(isMoving || isSelected) && (
+                <circle
+                  cx={0}
+                  cy={0}
+                  r={isMoving ? 10 : 7}
+                  fill="rgba(49,130,246,0.24)"
+                  stroke="#3182F6"
                   strokeWidth={1.6}
                 />
-                <rect x={13} y={-25} width={6} height={10} rx={2} fill={probe.color} />
-                <text x={23} y={-17.5} fontSize="7.2" fontWeight="700" fill="#FFFFFF">
-                  {probe.label} {probe.attenuation ?? '10X'}
-                </text>
-              </g>
-            ) : (
-              /* Alligator Clip or DMM Probe Tag */
-              <g transform="translate(2, -2)">
-                <polygon
-                  points="0,0 10,-6 14,-2 4,3"
-                  fill="#CBD5E1"
-                  stroke="#475569"
-                  strokeWidth={0.8}
-                />
-                <rect
-                  x={10}
-                  y={-18}
-                  width={48}
-                  height={15}
-                  rx={4}
-                  fill={probe.color}
-                  stroke={isSelected ? '#3182F6' : '#191F28'}
-                  strokeWidth={isSelected ? 1.8 : 0.9}
-                />
-                <text
-                  x={34}
-                  y={-8}
-                  fontSize="7.2"
-                  fontWeight="700"
-                  fill={probe.color === '#EAB308' ? '#191F28' : '#FFFFFF'}
-                  textAnchor="middle"
-                >
-                  {probe.label}
-                </text>
-              </g>
-            )}
-          </g>
-        );
-      })}
+              )}
+
+              {/* Contact tip */}
+              <circle
+                cx={0}
+                cy={0}
+                r={4.2}
+                fill="none"
+                stroke={isSelected || isMoving ? '#3182F6' : probe.color}
+                strokeWidth={1.5}
+              />
+              <circle cx={0} cy={0} r={2.3} fill="#D1D6DB" stroke="#191F28" strokeWidth={0.7} />
+
+              {/* Leader line from hole pin to probe body */}
+              <line
+                x1={0}
+                y1={0}
+                x2={lineEndX}
+                y2={lineEndY}
+                stroke={isMoving ? '#3182F6' : '#8C96A2'}
+                strokeWidth={1.8}
+                strokeDasharray={isMoving ? '3 2' : undefined}
+              />
+
+              {isScope ? (
+                /* Oscilloscope 1X/10X Probe Body */
+                <g>
+                  <rect
+                    x={dx}
+                    y={dy}
+                    width={pillW}
+                    height={16}
+                    rx={5}
+                    fill="#1E232B"
+                    stroke={isSelected || isMoving ? '#3182F6' : probe.color}
+                    strokeWidth={1.6}
+                  />
+                  <rect x={dx + 3} y={dy + 3} width={5.5} height={10} rx={2} fill={probe.color} />
+                  <text x={dx + 12} y={dy + 10.8} fontSize="7.2" fontWeight="700" fill="#FFFFFF">
+                    {fullText}
+                  </text>
+                </g>
+              ) : (
+                /* Alligator Clip or DMM Probe Tag */
+                <g>
+                  <rect
+                    x={dx}
+                    y={dy}
+                    width={pillW}
+                    height={15}
+                    rx={4.5}
+                    fill={probe.color}
+                    stroke={isSelected || isMoving ? '#3182F6' : '#191F28'}
+                    strokeWidth={isSelected || isMoving ? 1.8 : 0.9}
+                  />
+                  <text
+                    x={dx + pillW / 2}
+                    y={dy + 10.2}
+                    fontSize="7.2"
+                    fontWeight="700"
+                    fill={probe.color === '#EAB308' ? '#191F28' : '#FFFFFF'}
+                    textAnchor="middle"
+                  >
+                    {fullText}
+                  </text>
+                </g>
+              )}
+            </g>
+          );
+        });
+      })()}
     </g>
   );
 };

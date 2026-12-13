@@ -67,6 +67,8 @@ interface UIState {
   panY: number;
   fitSignal: number;
   loupeEnabled: boolean;
+  /** User-controlled 90° horizontal/vertical board orientation toggle (all viewports & boards) */
+  boardRotatedOverride: boolean | null;
 
   // Actions
   setCanvasTool: (tool: CanvasToolMode) => void;
@@ -105,6 +107,7 @@ interface UIState {
   requestFitToView: () => void;
   toggleLoupe: () => void;
   setLoupeEnabled: (enabled: boolean) => void;
+  toggleBoardRotation: (currentEffectiveRotated: boolean) => void;
 }
 
 const LOUPE_STORAGE_KEY = 'breadboard-sim-loupe-enabled';
@@ -162,6 +165,7 @@ export const useUIStore = create<UIState>((set) => ({
   panY: 0,
   fitSignal: 0,
   loupeEnabled: readInitialLoupeEnabled(),
+  boardRotatedOverride: null,
 
   setCanvasTool: (canvasTool) =>
     set({
@@ -267,4 +271,6 @@ export const useUIStore = create<UIState>((set) => ({
     }
     set({ loupeEnabled });
   },
+  toggleBoardRotation: (currentEffectiveRotated) =>
+    set({ boardRotatedOverride: !currentEffectiveRotated, panX: 0, panY: 0 }),
 }));

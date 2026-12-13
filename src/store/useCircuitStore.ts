@@ -43,16 +43,16 @@ export const PROBE_PRESETS: {
   color: string;
   style: ProbeStyle;
 }[] = [
-  { role: 'psu-ch1-pos', label: 'PSU +V', color: '#E5484D', style: 'alligator' },
-  { role: 'psu-ch1-neg', label: 'PSU GND', color: '#1F242B', style: 'alligator' },
-  { role: 'psu-ch2-neg', label: 'PSU -V', color: '#3182F6', style: 'alligator' },
-  { role: 'fg-out', label: 'FG OUT', color: '#F59E0B', style: 'alligator' },
-  { role: 'fg-gnd', label: 'FG GND', color: '#4E5968', style: 'alligator' },
-  { role: 'scope-ch1', label: 'OSC CH1', color: '#EAB308', style: 'scope-probe' },
-  { role: 'scope-ch2', label: 'OSC CH2', color: '#00B894', style: 'scope-probe' },
-  { role: 'scope-gnd', label: 'OSC GND', color: '#1F242B', style: 'alligator' },
-  { role: 'dmm-pos', label: 'DMM +', color: '#DC2626', style: 'dmm-probe' },
-  { role: 'dmm-neg', label: 'DMM −', color: '#333B46', style: 'dmm-probe' },
+  { role: 'psu-ch1-pos', label: '전원 +V', color: '#E5484D', style: 'alligator' },
+  { role: 'psu-ch1-neg', label: '전원 GND', color: '#1F242B', style: 'alligator' },
+  { role: 'psu-ch2-neg', label: '전원 -V', color: '#3182F6', style: 'alligator' },
+  { role: 'fg-out', label: '파형 출력', color: '#F59E0B', style: 'alligator' },
+  { role: 'fg-gnd', label: '파형 GND', color: '#4E5968', style: 'alligator' },
+  { role: 'scope-ch1', label: '스코프 CH1', color: '#EAB308', style: 'scope-probe' },
+  { role: 'scope-ch2', label: '스코프 CH2', color: '#00B894', style: 'scope-probe' },
+  { role: 'scope-gnd', label: '스코프 GND', color: '#1F242B', style: 'alligator' },
+  { role: 'dmm-pos', label: '멀티미터 +', color: '#DC2626', style: 'dmm-probe' },
+  { role: 'dmm-neg', label: '멀티미터 −', color: '#333B46', style: 'dmm-probe' },
 ];
 
 function createInitialSnapshot(): CircuitSnapshot {
@@ -174,6 +174,7 @@ interface CircuitStoreState extends CircuitSnapshot {
 
   // Probe CRUD
   attachProbe: (role: ProbeRole, hole: HoleRef, attenuation?: '1X' | '10X') => ProbeAttachment;
+  moveProbe: (id: string, hole: HoleRef, commitHistory?: boolean) => void;
   updateProbeAttenuation: (id: string, attenuation: '1X' | '10X') => void;
   deleteProbe: (id: string) => void;
 
@@ -584,6 +585,22 @@ export const useCircuitStore = create<CircuitStoreState>((set, get) => ({
     });
     return probe;
   },
+
+  moveProbe: (id, hole, commitHistory = false) =>
+    set((state) => {
+      const prev = commitHistory ? extractSnapshot(state) : null;
+      const nextProbes = produce(state.probes, (draft) => {
+        const p = draft.find((item) => item.id === id);
+        if (p) p.hole = hole;
+      });
+      return {
+        probes: nextProbes,
+        isSaved: false,
+        ...(prev
+          ? { past: [...state.past.slice(-(MAX_HISTORY - 1)), prev], future: [] }
+          : {}),
+      };
+    }),
 
   updateProbeAttenuation: (id, attenuation) =>
     set((state) => {

@@ -131,7 +131,13 @@ describe('Phase 2 — Circuit Store Component, Wire, Probe & DIP-8 Trench Snappi
     expect(w1).not.toBeNull();
 
     const p1 = useCircuitStore.getState().attachProbe('scope-ch1', h1, '10X');
-    expect(p1.label).toBe('OSC CH1');
+    expect(p1.label).toBe('스코프 CH1');
+
+    // Move probe to another hole and verify Undo/Redo
+    useCircuitStore.getState().moveProbe(p1.id, h2, true);
+    expect(useCircuitStore.getState().probes[0].hole).toEqual(h2);
+    useCircuitStore.getState().undo();
+    expect(useCircuitStore.getState().probes[0].hole).toEqual(h1);
 
     // JSON export & re-import
     const json = useCircuitStore.getState().exportJSON();
@@ -169,5 +175,24 @@ describe('Phase 2 — Circuit Store Component, Wire, Probe & DIP-8 Trench Snappi
     // Undo restores 15A
     useCircuitStore.getState().undo();
     expect(useCircuitStore.getState().wires[0].to).toEqual(hB);
+  });
+
+  it('preserves distinct top/bot rails when switching 830 circuit to 2390-3t5d', () => {
+    const b2390: BreadboardInstance = {
+      id: 'bb-main',
+      label: '2390',
+      type: '2390-3t5d',
+      origin: { x: 0, y: 0 },
+      rotation: 0,
+      splitPowerRails: false,
+    };
+    const topNeg: HoleRef = { boardId: 'bb-main', section: 'rail', rail: 'top-neg', index: 0 };
+    const botNeg: HoleRef = { boardId: 'bb-main', section: 'rail', rail: 'bot-neg', index: 0 };
+    const v1Neg: HoleRef = { boardId: 'bb-main', section: 'rail', rail: 'v1-neg', index: 0 };
+    const v2Neg: HoleRef = { boardId: 'bb-main', section: 'rail', rail: 'v2-neg', index: 0 };
+
+    expect(getInternalBusId(topNeg, b2390)).toBe(getInternalBusId(v1Neg, b2390));
+    expect(getInternalBusId(botNeg, b2390)).toBe(getInternalBusId(v2Neg, b2390));
+    expect(getInternalBusId(topNeg, b2390)).not.toBe(getInternalBusId(botNeg, b2390));
   });
 });

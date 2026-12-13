@@ -44,6 +44,10 @@ interface TouchLoupeProps {
     end: 'from' | 'to';
     point: GridPoint;
   } | null;
+  movingProbe?: {
+    probeId: string;
+    point: GridPoint;
+  } | null;
   hoveredHole: HoleRef | null;
   highlightedHoleKeys: Set<string>;
   hoveredHoleKey: string | null;
@@ -73,6 +77,7 @@ export const TouchLoupe: React.FC<TouchLoupeProps> = ({
   ghostComponent,
   draftWire,
   repluggingEndpoint,
+  movingProbe,
   hoveredHole,
   highlightedHoleKeys,
   hoveredHoleKey,
@@ -136,6 +141,7 @@ export const TouchLoupe: React.FC<TouchLoupeProps> = ({
               selectedWireId={selectedWireId}
               selectedProbeId={selectedProbeId}
               repluggingEndpoint={repluggingEndpoint}
+              movingProbe={movingProbe}
               draftWire={draftWire}
               onSelectWire={NOOP}
               onDragWaypointStart={NOOP}
